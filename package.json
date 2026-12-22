@@ -1,0 +1,14 @@
+{
+  "name": "cold-message-agent",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "login": "node scripts/login.mjs",
+    "scan": "node scripts/scan.mjs",
+    "send": "node scripts/send.mjs"
+  },
+  "dependencies": {
+    "playwright-core": "^1.52.0"
+  }
+}

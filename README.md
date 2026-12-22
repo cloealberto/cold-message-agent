@@ -1,0 +1,179 @@
+# Cold Message Agent (`lead-outreach`)
+
+Agente autônomo de prospecção local para **Instagram DM** e **Facebook Pages**, orientado pela skill [`.agents/skills/lead-outreach/SKILL.md`](.agents/skills/lead-outreach/SKILL.md) e acelerado por scripts em **Playwright (`playwright-core`)** rodando em segundo plano (`headless: true`).
+
+O agente encontra negócios locais por nicho e região, analisa apenas a **bio/cabeçalho** em segundos (sem abrir posts), descarta automaticamente quem já tem site próprio, escreve uma primeira abordagem curta e natural oferecendo uma **prévia gratuita de homepage** (com foco em aparecer no Google na região do negócio), segue o perfil, envia a DM e registra tudo em `outreach-log.csv`.
+
+---
+
+## Funcionalidades
+
+- **Dois modos de operação:**
+  - **Perfil único:** você envia uma URL do Instagram ou Facebook Page e o agente valida, escreve, segue, envia e registra.
+  - **Prospecção diária (nicho + região):** você informa nicho, região e meta do dia; o agente quebra regiões amplas (como estados/países) em cidades locais para encontrar negócios menores.
+- **Scan rápido só de bio via Playwright (headless):**
+  - Roda invisível em segundo plano sem abrir janela nem roubar o foco do computador.
+  - Lê apenas cabeçalho + bio (~2s por perfil, sem clicar em posts).
+  - Expande bios cortadas (`mais` / `more`), ignora contas privadas e exige botão de mensagem disponível.
+- **Filtro automático de site na bio:**
+  - Detecta tanto links clicáveis (`l.instagram.com` / `l.facebook.com`) quanto domínios escritos em texto puro na bio.
+  - Descarta e registra automaticamente (`skipped_has_website`) quem já possui site próprio.
+  - Mantém elegíveis perfis sem link ou com apenas agregadores/redes (`linktr.ee`, WhatsApp, `g.page`, `threads.com`, Yelp etc.).
+- **Mensagens personalizadas e naturais (regras da skill):**
+  - Escritas no idioma da bio do lead, entre **35 e 60 palavras** e até **3 parágrafos curtos**.
+  - Abertura baseada em um detalhe concreto da bio (serviços, especialidade, cidade).
+  - Conecta a prévia gratuita da homepage a ajudar quem pesquisa no Google na região do negócio a encontrar o trabalho deles (sem prometer ranking nem inventar números).
+  - **Sem emojis**, sem links, sem preços, sem travessões de pausa e com variação real de abertura, estrutura e pergunta final entre leads.
+- **Seguir + envio seguro como mensagem única:**
+  - Checa o histórico real da conversa (inclusive no mini-chat flutuante do Instagram) **antes** de qualquer ação; se já houver mensagem anterior, pula sem seguir nem enviar (`skipped_already_messaged`).
+  - Quando a conversa está vazia, clica em **Seguir / Follow** (apenas se ainda não estiver seguindo) e envia a DM inteira como **uma única mensagem** (`Shift+Enter` para quebras de parágrafo).
+- **Rodadas automáticas espaçadas (metas > 10/dia):**
+  - Divide metas maiores (25, 30, 40, 50/dia) em lotes de **até 10 DMs** com **1h30 de intervalo (`5400s`)** via timer automático, alternando entre Instagram e Facebook Pages para proteger as contas.
+- **Travas de segurança contra bloqueios:**
+  - Se surgir login wall, CAPTCHA ou aviso de limite (*"Try Again Later"* / ação bloqueada), o agente **para imediatamente**, não tenta burlar o desafio, **não agenda a próxima rodada** e notifica no chat.
+- **Histórico persistente (`outreach-log.csv`):**
+  - Todos os perfis verificados (enviados e pulados) ficam salvos em CSV para evitar retrabalho e abordagens duplicadas em dias seguintes.
+
+---
+
+## Estrutura do Projeto
+
+```text
+cold-message-agent/
+├── .agents/
+│   └── skills/
+│       └── lead-outreach/
+│           └── SKILL.md          # Regras completas do agente, estilo e limites
+├── scripts/
+│   ├── lib.mjs                   # Utilitários: Chrome persistente, CSV, filtro de site e detector de bloqueio
+│   ├── login.mjs                 # Abre Chrome visível para login único no Instagram e Facebook
+│   ├── scan.mjs                  # Scanner Playwright só de bio (busca + filtro + JSON de saída)
+│   └── send.mjs                  # Checagem de histórico, Follow, envio da DM e gravação no CSV
+├── outreach-log.example.csv      # Modelo de cabeçalho do log (versionado)
+├── outreach-log.csv              # Log local de leads analisados/enviados (não versionado)
+├── package.json                  # Dependências e scripts npm
+├── .gitignore                    # Ignora node_modules/, .playwright-profile/, .tmp/, outreach-log.csv e .env*
+├── .playwright-profile/          # Sessão persistente local do Chrome (não versionada)
+└── .tmp/                         # Payloads temporários de scan/envio de cada rodada (não versionada)
+```
+
+---
+
+## Pré-requisitos e Instalação
+
+- **Node.js** 18+ (testado em `v24.14.0`)
+- **Google Chrome** instalado localmente (`playwright-core` usa o Chrome do sistema via `channel: 'chrome'`, sem baixar binário extra)
+
+Instale as dependências na raiz do projeto:
+
+```bash
+npm install
+```
+
+---
+
+## Configuração Inicial
+
+1. **Ajuste os dados da agência (se necessário)** em [`.agents/skills/lead-outreach/SKILL.md`](.agents/skills/lead-outreach/SKILL.md) na seção `## Settings`:
+   - `AGENCY` — nome da agência
+   - `SENDER_NAME` — nome de quem assina a abordagem
+   - `FREE_PREVIEW` — oferta principal da prévia gratuita
+   - `DEFAULT_BATCH_LIMIT` — limite por rodada (padrão: `10`)
+   - `BATCH_INTERVAL_SECONDS` — intervalo entre rodadas em planos diários (padrão: `5400` = 1h30)
+
+2. **Faça o login único no perfil persistente do Playwright:**
+
+```bash
+npm run login -- --wait 300
+```
+
+Uma janela visível do Chrome abrirá com as abas do **Instagram** e do **Facebook**. Faça login nas duas contas uma única vez; a sessão ficará salva em `.playwright-profile/` e todas as execuções futuras (`scan.mjs` e `send.mjs`) rodarão automaticamente em segundo plano (`headless: true`).
+
+---
+
+## Como Usar
+
+### 1. Pelo chat com o agente autônomo (modo principal)
+
+Basta enviar um comando natural no chat:
+
+- **Perfil único:**
+  ```text
+  https://www.instagram.com/nomedonegocio/
+  ```
+- **Rodada única (até 10 DMs):**
+  ```text
+  Hoje vamos prospectar o nicho Roofing no Texas, 10 DMs no Instagram.
+  ```
+- **Plano diário automático (várias rodadas com 1h30 de intervalo):**
+  ```text
+  Hoje vamos prospectar o nicho Landscaping na região da California, meta de 25 DMs (15 Instagram + 10 Facebook).
+  ```
+
+> **Nota:** em planos com múltiplas rodadas agendadas, mantenha o computador ligado e o Antigravity aberto para que os timers disparem automaticamente nos horários previstos.
+
+### 2. Executando os scripts diretamente via CLI (opcional)
+
+- **Escanear perfis por nicho e cidades (Instagram ou Facebook):**
+  ```bash
+  node scripts/scan.mjs \
+    --platform instagram \
+    --niche "landscaping" \
+    --region "California" \
+    --cities "Fresno,Bakersfield,Visalia,Modesto" \
+    --target 10 \
+    --max 30 \
+    --out .tmp/batch-scan.json
+  ```
+- **Escanear uma única URL:**
+  ```bash
+  node scripts/scan.mjs --url "https://www.instagram.com/nomedonegocio/" --out .tmp/single.json
+  ```
+- **Enviar DMs a partir de um JSON preparado:**
+  ```bash
+  node scripts/send.mjs --in .tmp/batch-send.json
+  ```
+- **Simular checagem de histórico sem seguir nem enviar (`--dry-run`):**
+  ```bash
+  node scripts/send.mjs --in .tmp/batch-send.json --dry-run
+  ```
+
+---
+
+## Formato do `outreach-log.csv`
+
+| Coluna | Descrição |
+|---|---|
+| `date` | Data da abordagem/análise (`YYYY-MM-DD`) |
+| `niche` | Nicho prospectado |
+| `region` | Região alvo |
+| `platform` | `instagram` ou `facebook` |
+| `handle_or_page` | `@handle` do Instagram ou slug/ID da Página do Facebook |
+| `profile_url` | URL normalizada do perfil |
+| `location` | Cidade/região identificada na bio |
+| `status` | Resultado final do lead (ver tabela abaixo) |
+| `website_found` | URL do site encontrado (quando pulado por já ter site) |
+| `hook_used` | Detalhe da bio usado para personalizar a abertura |
+| `message_sent` | Texto exato da mensagem enviada |
+
+**Valores possíveis de `status`:**
+- `sent` — perfil seguido (se ainda não seguia) e DM confirmada na conversa.
+- `skipped_has_website` — pulado porque já possui site próprio na bio.
+- `skipped_already_messaged` — pulado porque já havia histórico de mensagens na conversa.
+- `skipped_dm_restricted` — pulado porque a conta é privada ou não aceita DM de não-seguidores.
+- `skipped_insufficient_info` — pulado porque a bio não tinha informações suficientes para personalização honesta.
+- `stopped_block` — execução interrompida imediatamente por login wall, CAPTCHA ou aviso de limite da plataforma.
+
+---
+
+## Boas Práticas de Volume e Aquecimento
+
+Para reduzir o risco de bloqueios temporários nas contas:
+
+- **Divida o volume entre Instagram e Facebook Pages** (ou entre mais de uma conta aquecida de Instagram) ao passar de 20–25 DMs/dia.
+- **Sugestão de rampa semanal (dividida entre IG + FB):**
+  - **Semana 1:** 25/dia (~15 IG + 10 FB)
+  - **Semana 2:** 30/dia (~15 IG + 15 FB)
+  - **Semana 3:** 40/dia (~20 IG + 20 FB)
+  - **Semana 4+:** 50/dia (~20–25 IG + 25–30 FB, em 5 rodadas de 10 com 1h30 de intervalo)
+- **Respeite os alertas:** se aparecer qualquer aviso de limite ou CAPTCHA em uma plataforma, pause aquela conta por 24h antes de retomar.

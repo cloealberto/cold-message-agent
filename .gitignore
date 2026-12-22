@@ -1,0 +1,6 @@
+node_modules/
+.playwright-profile/
+.tmp/
+outreach-log.csv
+.env
+.env.*
