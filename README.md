@@ -29,6 +29,9 @@ O agente encontra negócios locais por nicho e região, analisa apenas a **bio/c
   - Quando a conversa está vazia, clica em **Seguir / Follow** (apenas se ainda não estiver seguindo) e envia a DM inteira como **uma única mensagem** (`Shift+Enter` para quebras de parágrafo).
 - **Rodadas automáticas espaçadas (metas > 10/dia):**
   - Divide metas maiores (25, 30, 40, 50/dia) em lotes de **até 10 DMs** com **1h30 de intervalo (`5400s`)** via timer automático, alternando entre Instagram e Facebook Pages para proteger as contas.
+- **Follow-up inteligente (Dia +3 e Dia +7):**
+  - Checa cada conversa vencida (`next_followup_date <= hoje`) antes de enviar e classifica em 4 cenários: **silêncio total** (envia), **apenas auto-reply genérico** sem réplica sua (envia), **você já replicou manualmente** (encerra como `done`), ou **resposta humana real aguardando você** (não envia follow-up cego e destaca no topo do relatório com o texto exato do lead).
+  - Envia até 2 follow-ups curtos (15–25 palavras) e encerra automaticamente após o Dia +7.
 - **Travas de segurança contra bloqueios:**
   - Se surgir login wall, CAPTCHA ou aviso de limite (*"Try Again Later"* / ação bloqueada), o agente **para imediatamente**, não tenta burlar o desafio, **não agenda a próxima rodada** e notifica no chat.
 - **Histórico persistente (`outreach-log.csv`):**
@@ -45,10 +48,11 @@ cold-message-agent/
 │       └── lead-outreach/
 │           └── SKILL.md          # Regras completas do agente, estilo e limites
 ├── scripts/
-│   ├── lib.mjs                   # Utilitários: Chrome persistente, CSV, filtro de site e detector de bloqueio
+│   ├── lib.mjs                   # Utilitários: Chrome persistente, CSV, filtro de site, auto-reply e detector de bloqueio
 │   ├── login.mjs                 # Abre Chrome visível para login único no Instagram e Facebook
 │   ├── scan.mjs                  # Scanner Playwright só de bio (busca + filtro + JSON de saída)
-│   └── send.mjs                  # Checagem de histórico, Follow, envio da DM e gravação no CSV
+│   ├── followup-scan.mjs         # Scanner de follow-ups vencidos (classifica conversas em 4 cenários)
+│   └── send.mjs                  # Trava de destinatário, Follow, envio da DM (1º contato e `--followup`) e gravação no CSV
 ├── outreach-log.example.csv      # Modelo de cabeçalho do log (versionado)
 ├── outreach-log.csv              # Log local de leads analisados/enviados (não versionado)
 ├── package.json                  # Dependências e scripts npm
@@ -109,6 +113,10 @@ Basta enviar um comando natural no chat:
   ```text
   Hoje vamos prospectar o nicho Landscaping na região da California, meta de 25 DMs (15 Instagram + 10 Facebook).
   ```
+- **Follow-ups vencidos do dia (Dia +3 e Dia +7):**
+  ```text
+  Rodar follow-ups de hoje
+  ```
 
 > **Nota:** em planos com múltiplas rodadas agendadas, mantenha o computador ligado e o Antigravity aberto para que os timers disparem automaticamente nos horários previstos.
 
@@ -137,6 +145,14 @@ Basta enviar um comando natural no chat:
   ```bash
   node scripts/send.mjs --in .tmp/batch-send.json --dry-run
   ```
+- **Inspecionar follow-ups vencidos (sem enviar):**
+  ```bash
+  node scripts/followup-scan.mjs --out .tmp/followup-scan.json
+  ```
+- **Enviar follow-ups preparados e atualizar estágio no CSV:**
+  ```bash
+  node scripts/send.mjs --followup --in .tmp/followup-send.json
+  ```
 
 ---
 
@@ -154,7 +170,12 @@ Basta enviar um comando natural no chat:
 | `status` | Resultado final do lead (ver tabela abaixo) |
 | `website_found` | URL do site encontrado (quando pulado por já ter site) |
 | `hook_used` | Detalhe da bio usado para personalizar a abertura |
-| `message_sent` | Texto exato da mensagem enviada |
+| `message_sent` | Texto exato da última mensagem enviada |
+| `display_name` | Nome exibido do perfil/página (usado na trava de destinatário) |
+| `followup_stage` | Estágio atual do follow-up (`0`, `1`, `done`) |
+| `last_contact_date` | Data do último envio (`YYYY-MM-DD`) |
+| `next_followup_date` | Próxima data prevista para follow-up (Dia +3 após 1º envio, +4 dias após FU1) |
+| `replied` | Status de resposta (`no`, `auto_reply`, `yes`) |
 
 **Valores possíveis de `status`:**
 - `sent` — perfil seguido (se ainda não seguia) e DM confirmada na conversa.

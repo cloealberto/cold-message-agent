@@ -3,6 +3,9 @@ import {
   launchBrowser,
   detectBlockOrLogin,
   appendLogRow,
+  updateLeadFollowupState,
+  recipientMatches,
+  addDaysIso,
   sleep,
   randBetween,
   todayIso,
@@ -12,6 +15,8 @@ import {
 const args = parseArgs(process.argv);
 const inPath = args.in;
 const dryRun = Boolean(args['dry-run']);
+const followupMode = Boolean(args.followup);
+
 if (!inPath || !fs.existsSync(inPath)) {
   console.error('Missing --in <batch-send.json>');
   process.exit(1);
@@ -19,6 +24,9 @@ if (!inPath || !fs.existsSync(inPath)) {
 
 const payload = JSON.parse(fs.readFileSync(inPath, 'utf8'));
 const { niche = '', region = '', leads = [] } = payload;
+
+const FB_CHAT_TB_SEL = 'div[role="textbox"][contenteditable="true"][aria-placeholder="Message"], div[role="textbox"][contenteditable="true"][aria-placeholder="Mensagem"], div[role="textbox"][contenteditable="true"][aria-placeholder="Aa"]';
+const IG_CHAT_TB_SEL = 'div[role="textbox"][contenteditable="true"]';
 
 async function typeMultiline(page, locator, text) {
   const lines = text.split(/\r?\n/);
@@ -33,9 +41,6 @@ async function typeMultiline(page, locator, text) {
     }
   }
 }
-
-const FB_CHAT_TB_SEL = 'div[role="textbox"][contenteditable="true"][aria-placeholder="Message"], div[role="textbox"][contenteditable="true"][aria-placeholder="Mensagem"], div[role="textbox"][contenteditable="true"][aria-placeholder="Aa"]';
-const IG_CHAT_TB_SEL = 'div[role="textbox"][contenteditable="true"]';
 
 async function closeAllOpenChats(page, platform) {
   const tbSel = platform === 'facebook' ? FB_CHAT_TB_SEL : IG_CHAT_TB_SEL;
@@ -53,7 +58,6 @@ async function closeAllOpenChats(page, platform) {
     if (await closeBtns.count()) {
       await closeBtns.last().click({ force: true, timeout: 2000 }).catch(() => {});
     } else {
-      // Fallback: focus the chat textbox and press Escape to close the floating chat popup
       await tbs.last().click({ force: true, timeout: 2000 }).catch(() => {});
       await page.keyboard.press('Escape').catch(() => {});
     }
@@ -63,23 +67,7 @@ async function closeAllOpenChats(page, platform) {
   return remaining === 0;
 }
 
-function recipientMatches(headerText, lead) {
-  const hay = (headerText || '').toLowerCase();
-  const handle = (lead.handle || '').toLowerCase().replace(/^@/, '').trim();
-  const displayName = (lead.displayName || '').toLowerCase().trim();
-
-  if (handle && !/^\d+$/.test(handle) && hay.includes(handle)) return true;
-  if (displayName) {
-    if (hay.includes(displayName)) return true;
-    // Also check first 2 meaningful words of displayName (min 4 chars) for minor punctuation/truncation differences
-    const words = displayName.split(/\s+/).filter((w) => w.length >= 3);
-    if (words.length >= 2 && words.slice(0, 2).every((w) => hay.includes(w))) return true;
-    if (words.length === 1 && words[0].length >= 4 && hay.includes(words[0])) return true;
-  }
-  return false;
-}
-
-async function detectInstagramPriorMessages(page) {
+async function detectInstagramThreadState(page) {
   return page.evaluate(() => {
     const tbs = Array.from(document.querySelectorAll('div[role="textbox"][contenteditable="true"], textarea[placeholder*="Message"], textarea[placeholder*="Mensagem"]'));
     const tb = tbs[tbs.length - 1] || null;
@@ -166,7 +154,6 @@ async function sendInstagramDm(page, lead) {
   const block = await detectBlockOrLogin(page, 'instagram');
   if (block) return { status: 'stopped_block', reason: block, followed: false };
 
-  // Close any leftover floating chat drawer BEFORE opening target thread
   await closeAllOpenChats(page, 'instagram');
 
   const msgBtn = page.locator('header div[role="button"], header button').filter({ hasText: /^(Message|Enviar mensagem)$/i }).first();
@@ -186,7 +173,7 @@ async function sendInstagramDm(page, lead) {
     await sleep(800);
   }
 
-  const threadState = await detectInstagramPriorMessages(page);
+  const threadState = await detectInstagramThreadState(page);
 
   if (threadState.restricted || !threadState.hasTextbox) {
     await closeAllOpenChats(page, 'instagram');
@@ -203,7 +190,8 @@ async function sendInstagramDm(page, lead) {
     };
   }
 
-  if (threadState.hasPrior) {
+  // First-touch mode: skip if any prior history exists
+  if (!followupMode && threadState.hasPrior) {
     await closeAllOpenChats(page, 'instagram');
     return {
       status: 'skipped_already_messaged',
@@ -214,10 +202,14 @@ async function sendInstagramDm(page, lead) {
 
   if (dryRun) {
     await closeAllOpenChats(page, 'instagram');
-    return { status: 'dry_run_ready', reason: 'verified_recipient_no_prior', followed: false };
+    return {
+      status: 'dry_run_ready',
+      reason: followupMode ? 'followup_verified_recipient' : 'verified_recipient_no_prior',
+      followed: false,
+    };
   }
 
-  const followed = await clickFollowIfNeeded(page, 'instagram');
+  const followed = followupMode ? false : await clickFollowIfNeeded(page, 'instagram');
 
   const input = page.locator('div[role="textbox"][contenteditable="true"]').first();
   await input.click();
@@ -268,7 +260,7 @@ async function sendFacebookDm(page, lead) {
   const postClickBlock = await detectBlockOrLogin(page, 'facebook');
   if (postClickBlock) return { status: 'stopped_block', reason: postClickBlock, followed: false };
 
-  // Find the EXACT Messenger textbox whose aria-label matches lead.displayName/handle (never picks another chat or comment box!)
+  // Find the EXACT Messenger textbox whose aria-label matches lead.displayName/handle
   const matchInfo = await page.evaluate(({ sel, handle, displayName }) => {
     const tbs = Array.from(document.querySelectorAll(sel));
     const h = (handle || '').toLowerCase().replace(/^@/, '').trim();
@@ -294,7 +286,6 @@ async function sendFacebookDm(page, lead) {
       if (matches(aria)) {
         matchedIdx = i;
         matchedAria = aria;
-        // Walk up to isolate ONLY this specific chat popup
         let d = tb;
         for (let depth = 0; depth < 14 && d?.parentElement; depth++) {
           const p = d.parentElement;
@@ -348,7 +339,6 @@ async function sendFacebookDm(page, lead) {
     };
   }
 
-  // Helper to close ONLY this specific matched popup via its Close/Fechar button
   const closeMatchedPopup = async () => {
     await page.evaluate(({ sel, idx }) => {
       const tb = document.querySelectorAll(sel)[idx];
@@ -368,7 +358,7 @@ async function sendFacebookDm(page, lead) {
     await sleep(500);
   };
 
-  if (matchInfo.hasPrior) {
+  if (!followupMode && matchInfo.hasPrior) {
     await closeMatchedPopup();
     return {
       status: 'skipped_already_messaged',
@@ -379,10 +369,14 @@ async function sendFacebookDm(page, lead) {
 
   if (dryRun) {
     await closeMatchedPopup();
-    return { status: 'dry_run_ready', reason: `verified_recipient (${matchInfo.matchedAria})`, followed: false };
+    return {
+      status: 'dry_run_ready',
+      reason: `${followupMode ? 'followup_' : ''}verified_recipient (${matchInfo.matchedAria})`,
+      followed: false,
+    };
   }
 
-  const followed = await clickFollowIfNeeded(page, 'facebook');
+  const followed = followupMode ? false : await clickFollowIfNeeded(page, 'facebook');
 
   const input = page.locator(FB_CHAT_TB_SEL).nth(matchInfo.matchedIdx);
   await input.click();
@@ -429,22 +423,45 @@ try {
       : await sendInstagramDm(page, lead);
 
     if (!dryRun) {
-      appendLogRow({
-        date: todayIso(),
-        niche,
-        region,
-        platform: lead.platform,
-        handle_or_page: lead.handle,
-        profile_url: lead.profileUrl,
-        location: lead.location || '',
-        status: res.status,
-        website_found: '',
-        hook_used: lead.hookUsed || '',
-        message_sent: res.status === 'sent' ? lead.message : '',
-      });
+      if (followupMode) {
+        if (res.status === 'sent') {
+          const today = todayIso();
+          const sentNum = Number(lead.nextFollowupNumber || 1);
+          const nextStage = sentNum >= 2 ? 'done' : '1';
+          const nextDate = sentNum >= 2 ? '' : addDaysIso(today, 4);
+          updateLeadFollowupState(lead.platform, lead.handle, {
+            followup_stage: nextStage,
+            last_contact_date: today,
+            next_followup_date: nextDate,
+            message_sent: lead.message,
+          });
+        }
+      } else {
+        appendLogRow({
+          date: todayIso(),
+          niche,
+          region,
+          platform: lead.platform,
+          handle_or_page: lead.handle,
+          display_name: lead.displayName || '',
+          profile_url: lead.profileUrl,
+          location: lead.location || '',
+          status: res.status,
+          website_found: '',
+          hook_used: lead.hookUsed || '',
+          message_sent: res.status === 'sent' ? lead.message : '',
+        });
+      }
     }
 
-    results.push({ handle: lead.handle, platform: lead.platform, status: res.status, followed: res.followed, reason: res.reason });
+    results.push({
+      handle: lead.handle,
+      platform: lead.platform,
+      status: res.status,
+      followed: res.followed,
+      followupNumber: followupMode ? Number(lead.nextFollowupNumber || 1) : 0,
+      reason: res.reason,
+    });
 
     if (res.status === 'stopped_block') {
       stoppedBlock = { handle: lead.handle, platform: lead.platform, reason: res.reason };
@@ -458,6 +475,7 @@ try {
 
   console.log(JSON.stringify({
     dryRun,
+    followupMode,
     sentCount: results.filter((r) => r.status === 'sent').length,
     stoppedBlock,
     results,

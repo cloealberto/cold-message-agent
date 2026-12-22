@@ -6,7 +6,8 @@
   "scripts": {
     "login": "node scripts/login.mjs",
     "scan": "node scripts/scan.mjs",
-    "send": "node scripts/send.mjs"
+    "send": "node scripts/send.mjs",
+    "followup-scan": "node scripts/followup-scan.mjs"
   },
   "dependencies": {
     "playwright-core": "^1.52.0"

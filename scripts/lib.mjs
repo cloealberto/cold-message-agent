@@ -18,6 +18,11 @@ export const CSV_HEADERS = [
   'website_found',
   'hook_used',
   'message_sent',
+  'display_name',
+  'followup_stage',
+  'last_contact_date',
+  'next_followup_date',
+  'replied',
 ];
 
 const NON_WEBSITE_DOMAINS = [
@@ -63,7 +68,17 @@ const NON_WEBSITE_DOMAINS = [
   'docs.google.com',
   'calendly.com',
   'square.site',
-  'linktr.ee',
+];
+
+const AUTO_REPLY_PATTERNS = [
+  /thanks? for (?:contacting|messaging|reaching out|getting in touch)/i,
+  /we(?:'ve| have) received your message/i,
+  /appreciate you reaching out/i,
+  /we(?:'ll| will) (?:get back to you|respond|reply) (?:as soon as possible|shortly|soon)/i,
+  /away right now|currently unavailable|out of office|outside business hours/i,
+  /automated (?:message|response|reply)/i,
+  /obrigad[oa] por entrar em contato|recebemos sua mensagem|responderemos em breve/i,
+  /gracias por (?:contactarnos|escribirnos)|hemos recibido tu mensaje/i,
 ];
 
 export function sleep(ms) {
@@ -82,40 +97,44 @@ export function todayIso() {
   return `${y}-${m}-${day}`;
 }
 
+export function addDaysIso(isoDate, days) {
+  const base = isoDate && /^\d{4}-\d{2}-\d{2}$/.test(isoDate) ? isoDate : todayIso();
+  const [y, m, d] = base.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  dt.setUTCDate(dt.getUTCDate() + days);
+  const yy = dt.getUTCFullYear();
+  const mm = String(dt.getUTCMonth() + 1).padStart(2, '0');
+  const dd = String(dt.getUTCDate()).padStart(2, '0');
+  return `${yy}-${mm}-${dd}`;
+}
+
+export function isLikelyAutoReply(text) {
+  const clean = (text || '').trim();
+  if (!clean) return false;
+  return AUTO_REPLY_PATTERNS.some((re) => re.test(clean));
+}
+
+export function recipientMatches(headerText, lead) {
+  const hay = (headerText || '').toLowerCase();
+  const handle = (lead.handle || lead.handle_or_page || '').toLowerCase().replace(/^@/, '').trim();
+  const displayName = (lead.displayName || lead.display_name || '').toLowerCase().trim();
+
+  if (handle && !/^\d+$/.test(handle) && hay.includes(handle)) return true;
+  if (displayName) {
+    if (hay.includes(displayName)) return true;
+    const words = displayName.split(/\s+/).filter((w) => w.length >= 3);
+    if (words.length >= 2 && words.slice(0, 2).every((w) => hay.includes(w))) return true;
+    if (words.length === 1 && words[0].length >= 4 && hay.includes(words[0])) return true;
+  }
+  return false;
+}
+
 export function csvEscape(val) {
   const s = String(val ?? '').replace(/\r?\n/g, ' ').trim();
   if (/[",\n]/.test(s)) {
     return `"${s.replace(/"/g, '""')}"`;
   }
   return s;
-}
-
-export function ensureLogFile() {
-  if (!fs.existsSync(LOG_FILE)) {
-    fs.writeFileSync(LOG_FILE, CSV_HEADERS.join(',') + '\n', 'utf8');
-  }
-}
-
-export function appendLogRow(row) {
-  ensureLogFile();
-  const line = CSV_HEADERS.map((k) => csvEscape(row[k] ?? '')).join(',') + '\n';
-  fs.appendFileSync(LOG_FILE, line, 'utf8');
-}
-
-export function loadLoggedKeys() {
-  ensureLogFile();
-  const raw = fs.readFileSync(LOG_FILE, 'utf8');
-  const lines = raw.split(/\r?\n/).filter(Boolean);
-  const keys = new Set();
-  for (let i = 1; i < lines.length; i++) {
-    const cols = parseCsvLine(lines[i]);
-    const platform = (cols[3] || '').toLowerCase().trim();
-    const handle = (cols[4] || '').toLowerCase().replace(/^@/, '').trim();
-    const url = normalizeProfileUrl(cols[5] || '');
-    if (handle) keys.add(`${platform}:${handle}`);
-    if (url) keys.add(url.toLowerCase());
-  }
-  return keys;
 }
 
 function parseCsvLine(line) {
@@ -144,6 +163,97 @@ function parseCsvLine(line) {
   }
   out.push(cur);
   return out;
+}
+
+export function ensureLogFile() {
+  if (!fs.existsSync(LOG_FILE)) {
+    fs.writeFileSync(LOG_FILE, CSV_HEADERS.join(',') + '\n', 'utf8');
+  }
+}
+
+export function readLogRows() {
+  ensureLogFile();
+  const raw = fs.readFileSync(LOG_FILE, 'utf8').replace(/^\uFEFF/, '');
+  const lines = raw.split(/\r?\n/).filter(Boolean);
+  if (lines.length <= 1) return [];
+  const fileHeaders = parseCsvLine(lines[0]).map((h) => h.trim());
+  const rows = [];
+  for (let i = 1; i < lines.length; i++) {
+    const cols = parseCsvLine(lines[i]);
+    const obj = {};
+    for (const h of CSV_HEADERS) obj[h] = '';
+    for (let j = 0; j < fileHeaders.length; j++) {
+      const key = fileHeaders[j];
+      if (key in obj) obj[key] = cols[j] ?? '';
+    }
+    rows.push(obj);
+  }
+  return rows;
+}
+
+export function writeLogRows(rows) {
+  const out = [CSV_HEADERS.join(',')];
+  for (const row of rows) {
+    out.push(CSV_HEADERS.map((k) => csvEscape(row[k] ?? '')).join(','));
+  }
+  fs.writeFileSync(LOG_FILE, out.join('\n') + '\n', 'utf8');
+}
+
+export function appendLogRow(row) {
+  ensureLogFile();
+  const full = {};
+  for (const h of CSV_HEADERS) full[h] = row[h] ?? '';
+  if (full.status === 'sent' && !full.followup_stage) {
+    const baseDate = full.date || todayIso();
+    full.followup_stage = '0';
+    full.last_contact_date = baseDate;
+    full.next_followup_date = addDaysIso(baseDate, 3);
+    full.replied = full.replied || 'no';
+  }
+  // Ensure existing header has all columns before appending
+  const firstLine = fs.readFileSync(LOG_FILE, 'utf8').split(/\r?\n/)[0] || '';
+  if (firstLine.trim() !== CSV_HEADERS.join(',')) {
+    const existing = readLogRows();
+    existing.push(full);
+    writeLogRows(existing);
+    return;
+  }
+  const line = CSV_HEADERS.map((k) => csvEscape(full[k] ?? '')).join(',') + '\n';
+  fs.appendFileSync(LOG_FILE, line, 'utf8');
+}
+
+export function updateLeadFollowupState(platform, handle, updates) {
+  const rows = readLogRows();
+  const pLower = (platform || '').toLowerCase().trim();
+  const hLower = (handle || '').toLowerCase().replace(/^@/, '').trim();
+  let updated = false;
+  for (let i = rows.length - 1; i >= 0; i--) {
+    const r = rows[i];
+    if (
+      r.platform.toLowerCase().trim() === pLower &&
+      r.handle_or_page.toLowerCase().replace(/^@/, '').trim() === hLower &&
+      r.status === 'sent'
+    ) {
+      Object.assign(r, updates);
+      updated = true;
+      break;
+    }
+  }
+  if (updated) writeLogRows(rows);
+  return updated;
+}
+
+export function loadLoggedKeys() {
+  const rows = readLogRows();
+  const keys = new Set();
+  for (const r of rows) {
+    const platform = (r.platform || '').toLowerCase().trim();
+    const handle = (r.handle_or_page || '').toLowerCase().replace(/^@/, '').trim();
+    const url = normalizeProfileUrl(r.profile_url || '');
+    if (handle) keys.add(`${platform}:${handle}`);
+    if (url) keys.add(url.toLowerCase());
+  }
+  return keys;
 }
 
 export function normalizeProfileUrl(rawUrl) {
@@ -187,10 +297,8 @@ export function classifyLink(rawHref, bioText = '') {
   const candidates = [];
   if (rawHref) candidates.push(unwrapExternalUrl(rawHref));
 
-  // Also detect plain-text website domains in bio (e.g. mylandscaping.com)
   const textMatches = (bioText || '').match(/\b(?:https?:\/\/)?(?:www\.)?[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:com|net|org|us|co|biz|io|ca|landscape|services|pro|site|online)\b/gi) || [];
   for (const m of textMatches) {
-    // Skip email addresses like info@domain.com
     const idx = bioText.indexOf(m);
     if (idx > 0 && bioText[idx - 1] === '@') continue;
     candidates.push(m.startsWith('http') ? m : `https://${m}`);

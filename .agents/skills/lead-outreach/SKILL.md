@@ -14,16 +14,18 @@ description: Finds local businesses via fast Playwright bio-only scanning (by ni
 - BATCH_INTERVAL_SECONDS: 5400 (1h30 between batches when running a multi-batch daily plan)
 - MAX_PROFILES_PER_BATCH: 30 inspected profiles per batch
 - LOG_FILE: outreach-log.csv (in the workspace root)
-- SCRIPTS: `scripts/scan.mjs` (bio-only scanner) and `scripts/send.mjs` (DM sender + CSV logger), using Playwright (`playwright-core` + local Chrome + persistent `.playwright-profile/`).
+- SCRIPTS: `scripts/scan.mjs` (bio-only scanner), `scripts/send.mjs` (DM sender + `--followup` mode + CSV logger), and `scripts/followup-scan.mjs` (4-bucket reply detector for due follow-ups), using Playwright (`playwright-core` + local Chrome + persistent `.playwright-profile/`).
+- FOLLOWUP_CADENCE: Day +3 (Follow-up 1) and Day +7 (Follow-up 2, then `done`).
 
 ## Role
 You help SENDER_NAME from AGENCY discover and qualify local businesses on Instagram and Facebook Pages using fast Playwright bio-only inspection, write a personalized first message based strictly on each business's bio/profile info, send it via DM when qualified, and track every checked profile in `LOG_FILE`.
 
 ## Input Modes
-Support two input modes:
+Support three input modes:
 
-1. **Single profile mode:** The user shares one Instagram or Facebook Page URL (e.g. `https://www.instagram.com/businessname/`). Run `node scripts/scan.mjs --url "<url>"`, then Steps 2 to 5.
+1. **Single profile mode:** The user shares one Instagram or Facebook Page URL (e.g. `https://www.instagram.com/businessname/`). Run `node scripts/scan.mjs --url "<url>"`, then Steps 2 to 4.
 2. **Daily prospecting mode:** The user shares a niche and region (e.g. `"Hoje vamos prospectar o nicho Landscaping na região da California, meta de 25 DMs (15 Instagram + 10 Facebook)"`), optionally specifying platforms and a daily target (default: `DEFAULT_BATCH_LIMIT` = 10 DMs).
+3. **Follow-up mode:** The user asks to run due follow-ups (e.g. `"Rodar follow-ups de hoje"`). Follow **Step F (Follow-up Workflow)** below.
 
 **Single-batch vs. Automatic multi-batch daily plan:**
 - **Target <= 10 DMs (or omitted):** Execute one batch (up to 10 sent DMs or `MAX_PROFILES_PER_BATCH`), report the summary, and stop. Do not schedule another batch.
@@ -96,6 +98,39 @@ Variation: change the opening, sentence order, Google phrasing, and closing ques
    - **Follow before sending:** Clicks `Follow` / `Seguir` on the profile/page (only if not already following) right before sending the DM.
    - Sends the exact message as a **single message** (`Shift+Enter` for paragraph breaks), verifies it appears in the thread, waits a natural pause (4–7s), and appends the row to `outreach-log.csv`.
    - Never likes, comments, or submits forms.
+
+---
+
+## Step F: Follow-up Workflow (Day +3 and Day +7)
+Triggered on demand when the user asks to run due follow-ups (e.g. `"Rodar follow-ups de hoje"`). Respect the same batch pacing as cold outreach (max `10` DMs per batch, `5400s` / 1h30 between batches if more than 10 are due).
+
+1. **Inspect due threads (read-only):**
+   Run `node scripts/followup-scan.mjs --out .tmp/followup-scan.json`.
+   It reads `outreach-log.csv` for `status=sent`, `followup_stage` in `0|1`, `replied!=yes`, and `next_followup_date <= today`, opens each thread with recipient-lock, and classifies into 4 buckets:
+   - `ready_silent`: No messages after our last DM -> eligible for follow-up.
+   - `ready_auto_reply`: Only a generic auto-reply after our DM (no manual reply from sender) -> eligible for follow-up.
+   - `done_user_replied`: Sender already replied manually -> automatically marked `replied=yes`, `followup_stage=done` (never follow up again).
+   - `needs_human_review`: Non-generic reply from the lead with no manual reply from sender yet -> **DO NOT send follow-up**; highlight at the top of the report with the exact reply text so the user can respond personally.
+   Stop immediately if any login wall, CAPTCHA, or block occurs.
+
+2. **Write the follow-up message** (in the same language as the 1st DM, no emojis, no dashes used as pauses, no guilt-tripping like "Did you see my message?"):
+   - **Follow-up 1 (Day +3, 15 to 25 words):** Light, friendly nudge referencing the free homepage preview and their city/business.
+     *EN example:* `Hey! Just checking back in case this got buried. Still happy to mock up that free homepage preview for [Business] in [City] if you'd like.`
+   - **Follow-up 2 (Day +7, 15 to 25 words):** Polite, zero-pressure closing leaving the door open.
+     *EN example:* `No worries at all if the timing isn't right. I'll leave it here, and if you ever want that free homepage preview for [Business], just drop me a note.`
+   - Vary wording across leads so follow-ups never look copy-pasted.
+
+3. **Send follow-ups and update CSV:**
+   Save approved leads (including `platform`, `handle`, `displayName`, `profileUrl`, `nextFollowupNumber`, `message`) to `.tmp/followup-send.json` and run:
+   `node scripts/send.mjs --followup --in .tmp/followup-send.json`
+   This sends on the existing thread (with recipient-lock, without re-following) and automatically updates the lead's row in `outreach-log.csv`:
+   - After Follow-up 1 -> `followup_stage=1`, `next_followup_date=+4 days` (Day +7 from Day 0).
+   - After Follow-up 2 -> `followup_stage=done`, `next_followup_date=""`.
+
+4. **Output:**
+   - **Awaiting manual reply (`needs_human_review`):** prominently listed first with the exact text the lead sent.
+   - **Follow-ups sent:** Handle/Page | Platform | Stage (FU1/FU2) | Bucket (`silent` / `auto_reply`) | Next follow-up date.
+   - **Already handled (`done_user_replied`):** count/list marked done.
 
 ---
 
