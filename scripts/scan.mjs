@@ -133,9 +133,10 @@ async function discoverFacebookCandidates(page, queryList, loggedKeys) {
     await sleep(1500);
 
     const found = await page.evaluate(() => {
-      const anchors = Array.from(document.querySelectorAll('a[role="presentation"], a[href*="facebook.com/"]'));
+      const main = document.querySelector('div[role="main"]') || document;
+      const anchors = Array.from(main.querySelectorAll('a[role="presentation"], a[href*="facebook.com/"]'));
       const results = [];
-      const badPrefixes = ['search', 'groups', 'events', 'marketplace', 'watch', 'gaming', 'friends', 'bookmarks', 'notifications', 'messages', 'settings', 'help', 'policies', 'pages', 'hashtag', 'reel', 'stories', 'login', 'recover'];
+      const badPrefixes = ['search', 'groups', 'events', 'marketplace', 'watch', 'gaming', 'friends', 'bookmarks', 'notifications', 'messages', 'settings', 'help', 'policies', 'pages', 'hashtag', 'reel', 'stories', 'login', 'recover', 'engaged_followers', 'photo', 'videos', 'ads', 'business'];
       for (const a of anchors) {
         const href = a.href || '';
         if (!href.includes('facebook.com/')) continue;
@@ -156,7 +157,8 @@ async function discoverFacebookCandidates(page, queryList, loggedKeys) {
             continue;
           }
           const name = (a.innerText || '').trim();
-          if (!name || name.length < 2 || name.length > 90) continue;
+          if (!name || name.length < 3 || name.length > 90) continue;
+          if (/^(follow|seguir|like|curtir|message|enviar mensagem|see all|ver tudo)$/i.test(name)) continue;
           results.push({ handle, profileUrl: clean, snippet: name });
         } catch {
           // skip
@@ -263,23 +265,36 @@ async function inspectInstagramBio(page, profileUrl, handle) {
   };
 }
 
-async function inspectFacebookBio(page, profileUrl, handle) {
+async function inspectFacebookBio(page, profileUrl, handle, fallbackName = '') {
   await page.goto(profileUrl, { waitUntil: 'domcontentloaded', timeout: 25000 });
-  await sleep(randBetween(1600, 2400));
+  await sleep(randBetween(2200, 3000));
 
   const block = await detectBlockOrLogin(page, 'facebook');
   if (block) return { block };
 
-  const data = await page.evaluate(() => {
-    const h1 = document.querySelector('h1');
-    const displayName = (h1?.innerText || '').trim();
-    const bodyText = (document.body?.innerText || '').slice(0, 4500);
+  const data = await page.evaluate((fbName) => {
+    const h1s = Array.from(document.querySelectorAll('h1'))
+      .map((el) => (el.innerText || '').trim())
+      .filter((t) => t && !/^(notifications|notificações|manage page|gerenciar página|facebook)$/i.test(t));
+    const titleName = (document.title || '')
+      .replace(/^\(\d+\)\s*/, '')
+      .replace(/\s*\|\s*Facebook.*$/i, '')
+      .trim();
+    const displayName = h1s[0] || (titleName && !/^facebook$/i.test(titleName) ? titleName : '') || fbName || '';
+    const rawBody = (document.body?.innerText || '').slice(0, 4500);
 
-    // Collect external links visible on the top intro card
+    const unavailable = /this content isn't available|este conteúdo não está disponível|page isn't available|página não está disponível/i.test(rawBody);
+    const isOwnManagedPage = /switch into .* page to start managing|switch into .* page to take more actions/i.test(rawBody);
+
+    // Collect external links visible on the page (ignore facebook internal & bing maps pins)
     const links = Array.from(document.querySelectorAll('a[href]'))
       .map((a) => ({ href: a.href, text: (a.innerText || '').trim() }))
-      .filter((l) => l.href.includes('l.facebook.com') || l.href.includes('lm.facebook.com') || (!l.href.includes('facebook.com') && l.href.startsWith('http')))
-      .slice(0, 5);
+      .filter((l) =>
+        (l.href.includes('l.facebook.com') || l.href.includes('lm.facebook.com') || (!l.href.includes('facebook.com') && l.href.startsWith('http'))) &&
+        !l.href.includes('bing.com') &&
+        !l.href.includes('meta.com')
+      )
+      .slice(0, 8);
 
     const hasMessageBtn = Boolean(
       Array.from(document.querySelectorAll('div[role="button"], a[role="button"], button')).find((el) =>
@@ -287,25 +302,44 @@ async function inspectFacebookBio(page, profileUrl, handle) {
       )
     );
 
-    // Try extracting Intro section snippet
-    const introIdx = bodyText.search(/\b(Intro|Apresentação)\b/);
-    const introSnippet = introIdx >= 0 ? bodyText.slice(introIdx, introIdx + 900) : bodyText.slice(0, 900);
+    let cleaned = rawBody.replace(/^Number of unread notifications\s*\d*\s*/i, '').trim();
+    if (displayName) {
+      const nameIdx = cleaned.toLowerCase().indexOf(displayName.toLowerCase());
+      if (nameIdx > 0 && nameIdx < 600) {
+        cleaned = cleaned.slice(nameIdx);
+      }
+    }
+    const postsIdx = cleaned.search(/\b(Posts|Publicações)\b/);
+    const topSection = postsIdx > 60 ? cleaned.slice(0, Math.min(postsIdx, 1200)) : cleaned.slice(0, 1000);
 
     return {
-      missing: !displayName,
+      missing: unavailable || isOwnManagedPage || rawBody.trim().length < 80,
       displayName,
       hasMessageBtn,
-      introSnippet,
+      introSnippet: topSection,
       externalLinks: links,
     };
-  });
+  }, fallbackName);
 
   if (data.missing) {
-    return { status: 'skipped_insufficient_info', reason: 'page_not_found' };
+    return { status: 'skipped_insufficient_info', reason: 'page_not_found_or_own_page' };
   }
 
-  const firstLink = data.externalLinks[0]?.href || '';
-  const linkInfo = classifyLink(firstLink, data.introSnippet);
+  // Classify ALL external links — if ANY is a real website, mark has_website
+  let linkInfo = { status: 'none_found', url: '' };
+  for (const l of data.externalLinks) {
+    const c = classifyLink(l.href, '');
+    if (c.status === 'has_website') {
+      linkInfo = c;
+      break;
+    }
+    if (c.status === 'link_aggregator_or_whatsapp' && linkInfo.status === 'none_found') {
+      linkInfo = c;
+    }
+  }
+  if (linkInfo.status === 'none_found') {
+    linkInfo = classifyLink('', data.introSnippet);
+  }
 
   return {
     block: null,
@@ -352,7 +386,7 @@ try {
       inspected++;
 
       const info = platform === 'facebook'
-        ? await inspectFacebookBio(page, c.profileUrl, c.handle)
+        ? await inspectFacebookBio(page, c.profileUrl, c.handle, c.snippet || '')
         : await inspectInstagramBio(page, c.profileUrl, c.handle);
 
       if (info.block) {

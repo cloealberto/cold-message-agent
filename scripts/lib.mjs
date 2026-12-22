@@ -58,6 +58,7 @@ const NON_WEBSITE_DOMAINS = [
   'goo.gl',
   'maps.app.goo.gl',
   'g.page',
+  'bing.com',
   'forms.gle',
   'docs.google.com',
   'calendly.com',

@@ -34,13 +34,58 @@ async function typeMultiline(page, locator, text) {
   }
 }
 
+const FB_CHAT_TB_SEL = 'div[role="textbox"][contenteditable="true"][aria-placeholder="Message"], div[role="textbox"][contenteditable="true"][aria-placeholder="Mensagem"], div[role="textbox"][contenteditable="true"][aria-placeholder="Aa"]';
+const IG_CHAT_TB_SEL = 'div[role="textbox"][contenteditable="true"]';
+
+async function closeAllOpenChats(page, platform) {
+  const tbSel = platform === 'facebook' ? FB_CHAT_TB_SEL : IG_CHAT_TB_SEL;
+  for (let attempt = 0; attempt < 10; attempt++) {
+    const tbs = page.locator(tbSel);
+    const tbCount = await tbs.count();
+    if (tbCount === 0) return true;
+
+    const closeSel =
+      platform === 'facebook'
+        ? 'div[aria-label="Close chat"], button[aria-label="Close chat"], div[aria-label="Fechar bate-papo"], button[aria-label="Fechar bate-papo"], div[aria-label="Fechar conversa"], button[aria-label="Fechar conversa"], div[aria-label="Close tab"], button[aria-label="Close tab"]'
+        : 'svg[aria-label="Close"], svg[aria-label="Fechar"]';
+
+    const closeBtns = page.locator(closeSel);
+    if (await closeBtns.count()) {
+      await closeBtns.last().click({ force: true, timeout: 2000 }).catch(() => {});
+    } else {
+      // Fallback: focus the chat textbox and press Escape to close the floating chat popup
+      await tbs.last().click({ force: true, timeout: 2000 }).catch(() => {});
+      await page.keyboard.press('Escape').catch(() => {});
+    }
+    await sleep(600);
+  }
+  const remaining = await page.locator(tbSel).count();
+  return remaining === 0;
+}
+
+function recipientMatches(headerText, lead) {
+  const hay = (headerText || '').toLowerCase();
+  const handle = (lead.handle || '').toLowerCase().replace(/^@/, '').trim();
+  const displayName = (lead.displayName || '').toLowerCase().trim();
+
+  if (handle && !/^\d+$/.test(handle) && hay.includes(handle)) return true;
+  if (displayName) {
+    if (hay.includes(displayName)) return true;
+    // Also check first 2 meaningful words of displayName (min 4 chars) for minor punctuation/truncation differences
+    const words = displayName.split(/\s+/).filter((w) => w.length >= 3);
+    if (words.length >= 2 && words.slice(0, 2).every((w) => hay.includes(w))) return true;
+    if (words.length === 1 && words[0].length >= 4 && hay.includes(words[0])) return true;
+  }
+  return false;
+}
+
 async function detectInstagramPriorMessages(page) {
   return page.evaluate(() => {
-    const tb = document.querySelector('div[role="textbox"][contenteditable="true"], textarea[placeholder*="Message"], textarea[placeholder*="Mensagem"]');
+    const tbs = Array.from(document.querySelectorAll('div[role="textbox"][contenteditable="true"], textarea[placeholder*="Message"], textarea[placeholder*="Mensagem"]'));
+    const tb = tbs[tbs.length - 1] || null;
     const hasTextbox = Boolean(tb);
     const bodyText = document.body?.innerText || '';
 
-    // Walk up from textbox to isolate the chat drawer or Direct thread container
     let container = tb;
     for (let i = 0; i < 12 && container?.parentElement; i++) {
       const p = container.parentElement;
@@ -55,7 +100,6 @@ async function detectInstagramPriorMessages(page) {
     const containerText = (container?.innerText || '').replace(/\s+/g, ' ').trim();
     const restricted = /you can't message|can't receive your message|not everyone can message|não é possível enviar mensagens|não pode receber sua mensagem/i.test(containerText || bodyText);
 
-    // Check 1: text between "Ver perfil" / "View profile" and "Mensagem..." / "Message..." in floating mini-chat or Direct
     let betweenText = '';
     const profileMarker = containerText.match(/(?:ver perfil|view profile)\s*(.*)$/i);
     if (profileMarker) {
@@ -64,7 +108,6 @@ async function detectInstagramPriorMessages(page) {
         .trim();
     }
 
-    // Check 2: full /direct/t/ grid rows if present
     const grid = container?.querySelector('div[role="grid"]') || document.querySelector('div[role="grid"]');
     const gridRows = grid
       ? Array.from(grid.querySelectorAll('div[role="row"]')).filter((el) => {
@@ -73,16 +116,17 @@ async function detectInstagramPriorMessages(page) {
         }).length
       : 0;
 
-    // Ignore harmless empty-state helper notices if any, otherwise any text/timestamp means prior history
     const cleanedBetween = betweenText
       .replace(/^(?:you're following|você segue|instagram|active now|ativo\(a\) agora)\s*/gi, '')
       .trim();
 
     const hasPrior = cleanedBetween.length > 0 || gridRows > 0;
     return {
+      textboxCount: tbs.length,
       restricted,
       hasTextbox,
       hasPrior,
+      headerText: containerText.slice(0, 260),
       priorSnippet: cleanedBetween.slice(0, 120),
       gridRows,
     };
@@ -103,7 +147,6 @@ async function clickFollowIfNeeded(page, platform) {
     return false;
   }
 
-  // Facebook Page: click Follow / Seguir (never unfollow if already Following / Seguindo)
   const fbFollow = page
     .locator('div[role="button"], button')
     .filter({ hasText: /^(Follow|Seguir)$/i })
@@ -123,6 +166,9 @@ async function sendInstagramDm(page, lead) {
   const block = await detectBlockOrLogin(page, 'instagram');
   if (block) return { status: 'stopped_block', reason: block, followed: false };
 
+  // Close any leftover floating chat drawer BEFORE opening target thread
+  await closeAllOpenChats(page, 'instagram');
+
   const msgBtn = page.locator('header div[role="button"], header button').filter({ hasText: /^(Message|Enviar mensagem)$/i }).first();
   if (!(await msgBtn.count())) {
     return { status: 'skipped_dm_restricted', reason: 'no_message_button', followed: false };
@@ -134,21 +180,31 @@ async function sendInstagramDm(page, lead) {
   const postClickBlock = await detectBlockOrLogin(page, 'instagram');
   if (postClickBlock) return { status: 'stopped_block', reason: postClickBlock, followed: false };
 
-  // Dismiss "Turn on Notifications" / "Agora não" modal if present
   const notNow = page.locator('button').filter({ hasText: /^(Not Now|Agora não)$/i }).first();
   if (await notNow.count()) {
     await notNow.click().catch(() => {});
     await sleep(800);
   }
 
-  // Bulletproof duplicate check BEFORE following or sending
   const threadState = await detectInstagramPriorMessages(page);
 
   if (threadState.restricted || !threadState.hasTextbox) {
+    await closeAllOpenChats(page, 'instagram');
     return { status: 'skipped_dm_restricted', reason: 'dm_restricted_or_no_input', followed: false };
   }
 
+  // Strict safety check: exactly 1 chat textbox AND header matches target handle
+  if (threadState.textboxCount !== 1 || !recipientMatches(threadState.headerText, lead)) {
+    await closeAllOpenChats(page, 'instagram');
+    return {
+      status: 'skipped_recipient_mismatch',
+      reason: `tb=${threadState.textboxCount} header=${threadState.headerText.slice(0, 80)}`,
+      followed: false,
+    };
+  }
+
   if (threadState.hasPrior) {
+    await closeAllOpenChats(page, 'instagram');
     return {
       status: 'skipped_already_messaged',
       reason: `prior_history: ${threadState.priorSnippet || `rows_${threadState.gridRows}`}`,
@@ -157,13 +213,13 @@ async function sendInstagramDm(page, lead) {
   }
 
   if (dryRun) {
-    return { status: 'dry_run_ready', reason: 'no_prior_messages', followed: false };
+    await closeAllOpenChats(page, 'instagram');
+    return { status: 'dry_run_ready', reason: 'verified_recipient_no_prior', followed: false };
   }
 
-  // Follow the profile BEFORE sending the DM
   const followed = await clickFollowIfNeeded(page, 'instagram');
 
-  const input = page.locator('div[role="textbox"][contenteditable="true"]').last();
+  const input = page.locator('div[role="textbox"][contenteditable="true"]').first();
   await input.click();
   await sleep(400);
   await typeMultiline(page, input, lead.message);
@@ -180,6 +236,8 @@ async function sendInstagramDm(page, lead) {
     const failed = /failed to send|falha ao enviar|try again later|tente novamente mais tarde/i.test(text);
     return { sent: text.includes(phrase) && !failed, failed };
   }, firstPhrase);
+
+  await closeAllOpenChats(page, 'instagram');
 
   if (verified.failed) {
     return { status: 'stopped_block', reason: 'send_failed_or_rate_limit', followed };
@@ -205,58 +263,128 @@ async function sendFacebookDm(page, lead) {
   }
 
   await msgBtn.click();
-  await sleep(3400);
+  await sleep(3600);
 
   const postClickBlock = await detectBlockOrLogin(page, 'facebook');
   if (postClickBlock) return { status: 'stopped_block', reason: postClickBlock, followed: false };
 
-  const input = page.locator('div[role="textbox"][contenteditable="true"]').last();
-  if (!(await input.count())) {
-    return { status: 'skipped_dm_restricted', reason: 'no_messenger_input', followed: false };
-  }
+  // Find the EXACT Messenger textbox whose aria-label matches lead.displayName/handle (never picks another chat or comment box!)
+  const matchInfo = await page.evaluate(({ sel, handle, displayName }) => {
+    const tbs = Array.from(document.querySelectorAll(sel));
+    const h = (handle || '').toLowerCase().replace(/^@/, '').trim();
+    const dn = (displayName || '').toLowerCase().trim();
+    const words = dn.split(/\s+/).filter((w) => w.length >= 3);
 
-  // Duplicate check BEFORE following or sending
-  const priorCheck = await page.evaluate(() => {
-    const tb = document.querySelector('div[role="textbox"][contenteditable="true"]');
-    let dialog = tb;
-    for (let i = 0; i < 12 && dialog?.parentElement; i++) {
-      const p = dialog.parentElement;
-      if (p.getAttribute('role') === 'dialog' || p.querySelector('div[role="grid"]') || p.querySelector('div[aria-label*="Mensagens"], div[aria-label*="Messages"]')) {
-        dialog = p;
+    function matches(text) {
+      const hay = (text || '').toLowerCase();
+      if (h && !/^\d+$/.test(h) && hay.includes(h)) return true;
+      if (dn && hay.includes(dn)) return true;
+      if (words.length >= 2 && words.slice(0, 2).every((w) => hay.includes(w))) return true;
+      if (words.length === 1 && words[0].length >= 4 && hay.includes(words[0])) return true;
+      return false;
+    }
+
+    let matchedIdx = -1;
+    let matchedAria = '';
+    let matchedDialog = null;
+
+    for (let i = 0; i < tbs.length; i++) {
+      const tb = tbs[i];
+      const aria = (tb.getAttribute('aria-label') || '').trim();
+      if (matches(aria)) {
+        matchedIdx = i;
+        matchedAria = aria;
+        // Walk up to isolate ONLY this specific chat popup
+        let d = tb;
+        for (let depth = 0; depth < 14 && d?.parentElement; depth++) {
+          const p = d.parentElement;
+          const closeBtn = p.querySelector('[aria-label*="Close" i], [aria-label*="Fechar" i]');
+          if (closeBtn && p.querySelectorAll(sel).length === 1) {
+            d = p;
+            break;
+          }
+          if (p.querySelectorAll(sel).length > 1) break;
+          d = p;
+        }
+        matchedDialog = d;
         break;
       }
-      dialog = p;
     }
-    if (!dialog) return { hasPrior: false, snippet: '' };
-    const rows = dialog.querySelectorAll('div[role="row"], div[data-scope="messages_table"] div[dir="auto"]');
+
+    if (matchedIdx < 0) {
+      return {
+        matchedIdx: -1,
+        availableArias: tbs.map((t) => (t.getAttribute('aria-label') || '').trim()),
+      };
+    }
+
+    const dialogText = (matchedDialog?.innerText || '').replace(/\s+/g, ' ').trim();
+    const rows = matchedDialog ? matchedDialog.querySelectorAll('div[role="row"], div[data-scope="messages_table"] div[dir="auto"]') : [];
     const msgs = [];
     for (const r of rows) {
       const t = (r.innerText || '').trim();
       if (
         t.length > 5 &&
-        !/^(get started|começar|typically replies|normalmente responde|view profile|ver perfil|escreva uma mensagem|write a message|aa)$/i.test(t)
+        !/^(get started|começar|typically replies|normalmente responde|view profile|ver perfil|escreva uma mensagem|write a message|aa|you're messaging|você está enviando)/i.test(t)
       ) {
         msgs.push(t);
       }
     }
-    return { hasPrior: msgs.length > 0, snippet: (msgs[0] || '').slice(0, 120) };
-  });
+    const hasSentMarker = /\b(you sent|você enviou|replied to you|respondeu)\b/i.test(dialogText);
 
-  if (priorCheck.hasPrior) {
+    return {
+      matchedIdx,
+      matchedAria,
+      hasPrior: msgs.length > 0 || hasSentMarker,
+      priorSnippet: (msgs[0] || (hasSentMarker ? 'sent_marker_found' : '')).slice(0, 120),
+    };
+  }, { sel: FB_CHAT_TB_SEL, handle: lead.handle, displayName: lead.displayName || '' });
+
+  if (matchInfo.matchedIdx < 0) {
+    return {
+      status: 'skipped_recipient_mismatch',
+      reason: `no_matching_chat_box (open: ${JSON.stringify(matchInfo.availableArias || [])})`,
+      followed: false,
+    };
+  }
+
+  // Helper to close ONLY this specific matched popup via its Close/Fechar button
+  const closeMatchedPopup = async () => {
+    await page.evaluate(({ sel, idx }) => {
+      const tb = document.querySelectorAll(sel)[idx];
+      if (!tb) return;
+      let d = tb;
+      for (let depth = 0; depth < 14 && d?.parentElement; depth++) {
+        const p = d.parentElement;
+        if (p.querySelectorAll(sel).length > 1) break;
+        const btn = p.querySelector('[aria-label*="Close" i], [aria-label*="Fechar" i]');
+        if (btn) {
+          btn.click();
+          return;
+        }
+        d = p;
+      }
+    }, { sel: FB_CHAT_TB_SEL, idx: matchInfo.matchedIdx }).catch(() => {});
+    await sleep(500);
+  };
+
+  if (matchInfo.hasPrior) {
+    await closeMatchedPopup();
     return {
       status: 'skipped_already_messaged',
-      reason: `prior_history: ${priorCheck.snippet}`,
+      reason: `prior_history (${matchInfo.matchedAria}): ${matchInfo.priorSnippet}`,
       followed: false,
     };
   }
 
   if (dryRun) {
-    return { status: 'dry_run_ready', reason: 'no_prior_messages', followed: false };
+    await closeMatchedPopup();
+    return { status: 'dry_run_ready', reason: `verified_recipient (${matchInfo.matchedAria})`, followed: false };
   }
 
-  // Follow the Page BEFORE sending the DM
   const followed = await clickFollowIfNeeded(page, 'facebook');
 
+  const input = page.locator(FB_CHAT_TB_SEL).nth(matchInfo.matchedIdx);
   await input.click();
   await sleep(400);
   await typeMultiline(page, input, lead.message);
@@ -274,13 +402,15 @@ async function sendFacebookDm(page, lead) {
     return { sent: text.includes(phrase) && !failed, failed };
   }, firstPhrase);
 
+  await closeMatchedPopup();
+
   if (verified.failed) {
     return { status: 'stopped_block', reason: 'send_failed_or_block', followed };
   }
 
   return {
     status: verified.sent ? 'sent' : 'stopped_block',
-    reason: verified.sent ? page.url() : 'could_not_verify_sent',
+    reason: verified.sent ? `${matchInfo.matchedAria} (${page.url()})` : 'could_not_verify_sent',
     followed,
   };
 }
