@@ -194,7 +194,8 @@ export function readLogRows() {
 export function writeLogRows(rows) {
   const out = [CSV_HEADERS.join(',')];
   for (const row of rows) {
-    out.push(CSV_HEADERS.map((k) => csvEscape(row[k] ?? '')).join(','));
+    const normalized = { ...row, niche: String(row.niche ?? '').trim().toLowerCase() };
+    out.push(CSV_HEADERS.map((k) => csvEscape(normalized[k] ?? '')).join(','));
   }
   fs.writeFileSync(LOG_FILE, out.join('\n') + '\n', 'utf8');
 }
@@ -203,6 +204,7 @@ export function appendLogRow(row) {
   ensureLogFile();
   const full = {};
   for (const h of CSV_HEADERS) full[h] = row[h] ?? '';
+  full.niche = String(full.niche ?? '').trim().toLowerCase();
   if (full.status === 'sent' && !full.followup_stage) {
     const baseDate = full.date || todayIso();
     full.followup_stage = '0';

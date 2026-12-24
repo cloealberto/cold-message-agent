@@ -61,6 +61,9 @@ function classifyActivity({ foundOurMsg, afterText, hasUserManualReplyAfter, raw
   if (!foundOurMsg) {
     return { bucket: 'needs_human_review', reason: 'could_not_locate_our_last_message', afterText, rawSnippet };
   }
+  if (/nem todos podem enviar mensagens|not everyone can message|invite sent|convite enviado/i.test(afterText)) {
+    return { bucket: 'skipped_dm_restricted', reason: 'invite_pending_or_dm_restricted', afterText, rawSnippet };
+  }
   if (!afterText || afterText.length < 2) {
     return { bucket: 'ready_silent', reason: 'no_reply_since_last_dm', afterText: '', rawSnippet };
   }
