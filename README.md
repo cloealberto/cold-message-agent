@@ -1,6 +1,6 @@
 # Cold Message Agent (`lead-outreach`)
 
-Agente autônomo de prospecção local para **Instagram DM** e **Facebook Pages**, orientado pela skill [`.agents/skills/lead-outreach/SKILL.md`](.agents/skills/lead-outreach/SKILL.md) e acelerado por scripts em **Playwright (`playwright-core`)** rodando em segundo plano (`headless: true`).
+Agente autônomo de prospecção local focado em **Instagram DM** (com suporte legado a **Facebook Pages** apenas para encerrar follow-ups existentes ou URL única explícita), orientado pela skill [`.agents/skills/lead-outreach/SKILL.md`](.agents/skills/lead-outreach/SKILL.md) e acelerado por scripts em **Playwright (`playwright-core`)** rodando em segundo plano (`headless: true`).
 
 O agente encontra negócios locais por nicho e região, analisa apenas a **bio/cabeçalho** em segundos (sem abrir posts), descarta automaticamente quem já tem site próprio, escreve uma primeira abordagem curta e natural oferecendo uma **prévia gratuita de homepage** (com foco em aparecer no Google na região do negócio), segue o perfil, envia a DM e registra tudo em `outreach-log.csv`.
 
@@ -30,7 +30,7 @@ O agente encontra negócios locais por nicho e região, analisa apenas a **bio/c
   - Quando a conversa está vazia, clica em **Seguir / Follow** (apenas se ainda não estiver seguindo) e envia a DM inteira como **uma única mensagem** (`Shift+Enter` para quebras de parágrafo).
   - **Validação pós-envio de privacidade:** detecta automaticamente banners do Instagram exibidos apenas após o envio (*"This account can't receive your message because they don't allow new message requests from everyone"* e equivalentes em PT-BR), registrando como `skipped_dm_restricted` sem agendar follow-ups falsos.
 - **Rodadas automáticas espaçadas (metas > 10/dia):**
-  - Divide metas maiores (25, 30, 40, 50/dia) em lotes de **até 10 DMs** com **1h30 de intervalo (`5400s`)** via timer automático, alternando entre Instagram e Facebook Pages para proteger as contas.
+  - Divide metas maiores (25, 30, 40, 50/dia) em lotes de **até 10 DMs** com **1h30 de intervalo (`5400s`)** via timer automático, rodando **exclusivamente no Instagram** para novas prospecções frias.
 - **Follow-up inteligente e orientado a valor (Dia +3 e Dia +7):**
   - Checa cada conversa vencida (`next_followup_date <= hoje`) antes de enviar e classifica em 4 cenários: **silêncio total** (envia), **apenas auto-reply genérico** sem réplica sua (envia), **você já replicou manualmente** (encerra como `done`), ou **resposta humana real aguardando você** (não envia follow-up cego e destaca no topo do relatório com o texto exato do lead).
   - Envia até 2 follow-ups diretos e concretos (**30–45 palavras**, sem jargões como *SEO/AEO/CRO*):
@@ -114,9 +114,9 @@ Basta enviar um comando natural no chat:
   ```text
   Hoje vamos prospectar o nicho Roofing no Texas, 10 DMs no Instagram.
   ```
-- **Plano diário automático (várias rodadas com 1h30 de intervalo):**
+- **Plano diário automático (várias rodadas com 1h30 de intervalo — somente Instagram):**
   ```text
-  Hoje vamos prospectar o nicho Landscaping na região da California, meta de 25 DMs (15 Instagram + 10 Facebook).
+  Hoje vamos prospectar o nicho Landscaping na região da California, meta de 25 DMs.
   ```
 - **Follow-ups vencidos do dia (Dia +3 e Dia +7):**
   ```text
@@ -195,12 +195,12 @@ Basta enviar um comando natural no chat:
 
 ## Boas Práticas de Volume e Aquecimento
 
-Para reduzir o risco de bloqueios temporários nas contas:
+Para reduzir o risco de bloqueios temporários na conta do Instagram:
 
-- **Divida o volume entre Instagram e Facebook Pages** (ou entre mais de uma conta aquecida de Instagram) ao passar de 20–25 DMs/dia.
-- **Sugestão de rampa semanal (dividida entre IG + FB):**
-  - **Semana 1:** 25/dia (~15 IG + 10 FB)
-  - **Semana 2:** 30/dia (~15 IG + 15 FB)
-  - **Semana 3:** 40/dia (~20 IG + 20 FB)
-  - **Semana 4+:** 50/dia (~20–25 IG + 25–30 FB, em 5 rodadas de 10 com 1h30 de intervalo)
-- **Respeite os alertas:** se aparecer qualquer aviso de limite ou CAPTCHA em uma plataforma, pause aquela conta por 24h antes de retomar.
+- **Novas prospecções rodam exclusivamente no Instagram** (Facebook Pages permanece nos scripts apenas para concluir os follow-ups já iniciados ou abordagens pontuais sob demanda).
+- **Respeite o espaçamento entre lotes:** máximo de **10 DMs por lote** com **1h30 (`5400s`)** de intervalo entre rodadas.
+- **Sugestão de rampa semanal (Instagram):**
+  - **Semana 1:** 20–25 novos DMs/dia (ex.: `10 + 5 + 10`)
+  - **Semana 2:** 25–30/dia
+  - **Semana 3+:** subir gradualmente apenas se a conta estiver sem nenhum aviso (ou dividir em uma segunda conta aquecida)
+- **Respeite os alertas:** se aparecer qualquer aviso de limite ou CAPTCHA, pare imediatamente e pause a conta por 24h antes de retomar.

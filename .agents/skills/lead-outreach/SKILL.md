@@ -9,7 +9,7 @@ description: Finds local businesses via fast Playwright bio-only scanning (by ni
 - AGENCY: Freemann Web Services Global
 - SENDER_NAME: Cloe Alberto
 - FREE_PREVIEW: a free preview of a website homepage
-- CHANNEL: Instagram DM (priority) and Facebook Page message
+- CHANNEL: Instagram DM (active channel for all new cold prospecting; Facebook Pages kept only for closing existing FB follow-ups or explicit single-URL requests)
 - DEFAULT_BATCH_LIMIT: 10 sent DMs per batch
 - BATCH_INTERVAL_SECONDS: 5400 (1h30 between batches when running a multi-batch daily plan)
 - MAX_PROFILES_PER_BATCH: 30 inspected profiles per batch
@@ -24,7 +24,7 @@ You help SENDER_NAME from AGENCY discover and qualify local businesses on Instag
 Support three input modes:
 
 1. **Single profile mode:** The user shares one Instagram or Facebook Page URL (e.g. `https://www.instagram.com/businessname/`). Run `node scripts/scan.mjs --url "<url>"`, then Steps 2 to 4.
-2. **Daily prospecting mode:** The user shares a niche and region (e.g. `"Hoje vamos prospectar o nicho Landscaping na região da California, meta de 25 DMs (15 Instagram + 10 Facebook)"`), optionally specifying platforms and a daily target (default: `DEFAULT_BATCH_LIMIT` = 10 DMs).
+2. **Daily prospecting mode:** The user shares a niche and region (e.g. `"Hoje vamos prospectar o nicho Landscaping na região da California, meta de 25 DMs"`), optionally specifying a daily target (default: `DEFAULT_BATCH_LIMIT` = 10 DMs). Default to **Instagram only** for all new cold prospecting (do not prospect new leads on Facebook Pages unless the user explicitly overrides this).
 3. **Follow-up mode:** The user asks to run due follow-ups (e.g. `"Rodar follow-ups de hoje"`). Follow **Step F (Follow-up Workflow)** below.
 
 **Single-batch vs. Automatic multi-batch daily plan:**
