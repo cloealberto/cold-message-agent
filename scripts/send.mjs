@@ -86,7 +86,7 @@ async function detectInstagramThreadState(page) {
     }
 
     const containerText = (container?.innerText || '').replace(/\s+/g, ' ').trim();
-    const restricted = /you can't message|can't receive your message|not everyone can message|não é possível enviar mensagens|não pode receber sua mensagem/i.test(containerText || bodyText);
+    const restricted = /you can't message|can't receive your message|don't allow new message requests|not everyone can message|não é possível enviar mensagens|não pode receber sua mensagem|não permite novas solicitações|nem todos podem enviar mensagens/i.test(containerText || bodyText);
 
     let betweenText = '';
     const profileMarker = containerText.match(/(?:ver perfil|view profile)\s*(.*)$/i);
@@ -225,11 +225,16 @@ async function sendInstagramDm(page, lead) {
   const firstPhrase = lead.message.split('\n')[0].slice(0, 32);
   const verified = await page.evaluate((phrase) => {
     const text = document.body?.innerText || '';
+    const restricted = /can't receive your message|don't allow new message requests|not everyone can message|não pode receber sua mensagem|não permite novas solicitações|nem todos podem enviar mensagens/i.test(text);
     const failed = /failed to send|falha ao enviar|try again later|tente novamente mais tarde/i.test(text);
-    return { sent: text.includes(phrase) && !failed, failed };
+    return { sent: text.includes(phrase) && !failed && !restricted, failed, restricted };
   }, firstPhrase);
 
   await closeAllOpenChats(page, 'instagram');
+
+  if (verified.restricted) {
+    return { status: 'skipped_dm_restricted', reason: 'account_blocks_message_requests', followed };
+  }
 
   if (verified.failed) {
     return { status: 'stopped_block', reason: 'send_failed_or_rate_limit', followed };

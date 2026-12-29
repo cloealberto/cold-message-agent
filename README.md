@@ -8,9 +8,10 @@ O agente encontra negócios locais por nicho e região, analisa apenas a **bio/c
 
 ## Funcionalidades
 
-- **Dois modos de operação:**
+- **Três modos de operação:**
   - **Perfil único:** você envia uma URL do Instagram ou Facebook Page e o agente valida, escreve, segue, envia e registra.
-  - **Prospecção diária (nicho + região):** você informa nicho, região e meta do dia; o agente quebra regiões amplas (como estados/países) em cidades locais para encontrar negócios menores.
+  - **Prospecção diária (nicho + região):** você informa nicho, região e meta do dia; o agente quebra regiões amplas (como estados/países) em cidades locais ou **DDDs locais nos EUA** (ex.: `916, 559, 661, 408, 626`), dobrando a taxa de aproveitamento (~35–40% por scan) ao encontrar prestadores independentes sem site.
+  - **Follow-up inteligente:** verifica conversas vencidas (`next_followup_date <= hoje`), destaca qualquer resposta humana real antes de enviar e dispara Follow-up 1 (Dia +3) e Follow-up 2 (Dia +7).
 - **Scan rápido só de bio via Playwright (headless):**
   - Roda invisível em segundo plano sem abrir janela nem roubar o foco do computador.
   - Lê apenas cabeçalho + bio (~2s por perfil, sem clicar em posts).
@@ -27,11 +28,14 @@ O agente encontra negócios locais por nicho e região, analisa apenas a **bio/c
 - **Seguir + envio seguro como mensagem única:**
   - Checa o histórico real da conversa (inclusive no mini-chat flutuante do Instagram) **antes** de qualquer ação; se já houver mensagem anterior, pula sem seguir nem enviar (`skipped_already_messaged`).
   - Quando a conversa está vazia, clica em **Seguir / Follow** (apenas se ainda não estiver seguindo) e envia a DM inteira como **uma única mensagem** (`Shift+Enter` para quebras de parágrafo).
+  - **Validação pós-envio de privacidade:** detecta automaticamente banners do Instagram exibidos apenas após o envio (*"This account can't receive your message because they don't allow new message requests from everyone"* e equivalentes em PT-BR), registrando como `skipped_dm_restricted` sem agendar follow-ups falsos.
 - **Rodadas automáticas espaçadas (metas > 10/dia):**
   - Divide metas maiores (25, 30, 40, 50/dia) em lotes de **até 10 DMs** com **1h30 de intervalo (`5400s`)** via timer automático, alternando entre Instagram e Facebook Pages para proteger as contas.
-- **Follow-up inteligente (Dia +3 e Dia +7):**
+- **Follow-up inteligente e orientado a valor (Dia +3 e Dia +7):**
   - Checa cada conversa vencida (`next_followup_date <= hoje`) antes de enviar e classifica em 4 cenários: **silêncio total** (envia), **apenas auto-reply genérico** sem réplica sua (envia), **você já replicou manualmente** (encerra como `done`), ou **resposta humana real aguardando você** (não envia follow-up cego e destaca no topo do relatório com o texto exato do lead).
-  - Envia até 2 follow-ups curtos (15–25 palavras) e encerra automaticamente após o Dia +7.
+  - Envia até 2 follow-ups diretos e concretos (**30–45 palavras**, sem jargões como *SEO/AEO/CRO*):
+    - **Dia +3 (Follow-up 1 — Value Drop):** destaca o que a prévia inclui na prática (serviços reais, páginas locais por cidade para aparecer no Google e em buscas por IA, e botões rápidos de ligação/orçamento no topo, sem compromisso).
+    - **Dia +7 (Follow-up 2 — Final Close):** fechamento respeitoso (*"última mensagem"*) reforçando o ganho local e um CTA simples de 1 palavra, encerrando automaticamente como `done`.
 - **Travas de segurança contra bloqueios:**
   - Se surgir login wall, CAPTCHA ou aviso de limite (*"Try Again Later"* / ação bloqueada), o agente **para imediatamente**, não tenta burlar o desafio, **não agenda a próxima rodada** e notifica no chat.
 - **Histórico persistente (`outreach-log.csv`):**
@@ -53,6 +57,7 @@ cold-message-agent/
 │   ├── scan.mjs                  # Scanner Playwright só de bio (busca + filtro + JSON de saída)
 │   ├── followup-scan.mjs         # Scanner de follow-ups vencidos (classifica conversas em 4 cenários)
 │   └── send.mjs                  # Trava de destinatário, Follow, envio da DM (1º contato e `--followup`) e gravação no CSV
+├── NICHE-ROADMAP.md              # Roadmap de nichos de alto ticket (3 tiers) e playbook de busca por DDD
 ├── outreach-log.example.csv      # Modelo de cabeçalho do log (versionado)
 ├── outreach-log.csv              # Log local de leads analisados/enviados (não versionado)
 ├── package.json                  # Dependências e scripts npm
@@ -122,15 +127,16 @@ Basta enviar um comando natural no chat:
 
 ### 2. Executando os scripts diretamente via CLI (opcional)
 
-- **Escanear perfis por nicho e cidades (Instagram ou Facebook):**
+- **Escanear perfis por nicho e cidades/DDDs (Instagram ou Facebook):**
   ```bash
+  # Exemplo de alto aproveitamento nos EUA usando DDDs locais:
   node scripts/scan.mjs \
     --platform instagram \
     --niche "landscaping" \
     --region "California" \
-    --cities "Fresno,Bakersfield,Visalia,Modesto" \
-    --target 10 \
-    --max 30 \
+    --cities "916,559,661,209,925,805,760,951" \
+    --target 15 \
+    --max 40 \
     --out .tmp/batch-scan.json
   ```
 - **Escanear uma única URL:**

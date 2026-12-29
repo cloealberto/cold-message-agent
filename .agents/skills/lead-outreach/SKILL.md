@@ -42,6 +42,7 @@ Support three input modes:
 Run `scripts/scan.mjs` (never open individual posts — **bio and profile header only**!).
 
 - **Broad region breakdown:** If the user names a state or country (e.g. California, Texas, Florida, UK), pass 4 to 8 mid-size local cities/towns (e.g. `Fresno,Bakersfield,Visalia,Modesto,Stockton,Riverside,Oxnard,Salinas`) so smaller local businesses show up.
+- **US Area-Code Discovery (High-Yield):** On Instagram for US states, searching local **area codes** paired with the niche (e.g. `--cities "916,559,661,209,925,805,760,951"` for California) consistently doubles qualification yield (~35–40%) because independent local contractors without websites frequently include their area code in their handle or bio.
 - Example command:
   `node scripts/scan.mjs --platform instagram --niche "landscaping" --cities "Fresno,Bakersfield,Visalia,Modesto,Stockton,Riverside" --target 10 --max 30 --out .tmp/batch-scan.json`
 - The script automatically:
@@ -113,12 +114,12 @@ Triggered on demand when the user asks to run due follow-ups (e.g. `"Rodar follo
    - `needs_human_review`: Non-generic reply from the lead with no manual reply from sender yet -> **DO NOT send follow-up**; highlight at the top of the report with the exact reply text so the user can respond personally.
    Stop immediately if any login wall, CAPTCHA, or block occurs.
 
-2. **Write the follow-up message** (in the same language as the 1st DM, no emojis, no dashes used as pauses, no guilt-tripping like "Did you see my message?"):
-   - **Follow-up 1 (Day +3, 15 to 25 words):** Light, friendly nudge referencing the free homepage preview and their city/business.
-     *EN example:* `Hey! Just checking back in case this got buried. Still happy to mock up that free homepage preview for [Business] in [City] if you'd like.`
-   - **Follow-up 2 (Day +7, 15 to 25 words):** Polite, zero-pressure closing leaving the door open.
-     *EN example:* `No worries at all if the timing isn't right. I'll leave it here, and if you ever want that free homepage preview for [Business], just drop me a note.`
-   - Vary wording across leads so follow-ups never look copy-pasted.
+2. **Write the follow-up message** (in the same language as the 1st DM, no emojis, no dashes used as pauses, no guilt-tripping like "Did you see my message?", and no agency jargon like "SEO", "AEO", or "CRO" — translate those deliverables into plain outcomes):
+   - **Follow-up 1 (Day +3, 30 to 45 words — Concrete Value Drop):** Remind them of the free preview by making it tangible: mention mapping out their real services, dedicated local `[City]` pages so they show up on Google and AI search, and instant call/quote buttons right up top, with no strings attached.
+     *EN reference (vary wording across leads):* `Hey! Quick follow up on that free preview for [Business]. I'd map out your services, local [City] pages so you show up on Google and AI search, and instant call and quote buttons up top. No strings attached, want to see what it could look like?`
+   - **Follow-up 2 (Day +7, 30 to 45 words — Punchy Final Close):** Respectful finality ("last note from me") paired with the concrete local payoff (capturing homeowners asking Google or AI for their service in `[City]` with dedicated service/city pages and fast quote buttons) and a dead-simple low-friction CTA ("just reply yes").
+     *EN reference (vary wording across leads):* `Last note from me so I don't crowd your inbox. If you'd like to see how [Business] could show up when [City] homeowners ask Google or AI for [service], with dedicated city pages and fast call and quote buttons, just reply yes and I'll send a free preview over.`
+   - Vary wording, sentence order, and closing questions across leads so follow-ups never look copy-pasted.
 
 3. **Send follow-ups and update CSV:**
    Save approved leads (including `platform`, `handle`, `displayName`, `profileUrl`, `nextFollowupNumber`, `message`) to `.tmp/followup-send.json` and run:
