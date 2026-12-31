@@ -67,13 +67,13 @@ For each qualified candidate in `.tmp/batch-scan.json`:
 Language: the one the business uses in its bio.
 
 Rules:
-- 35 to 60 words, at most 3 short paragraphs
+- 40 to 60 words, at most 3 short paragraphs
 - Sound like a real person who just looked at their page: plain words, contractions, casual but respectful
 - Open with a concrete detail from their bio (specific service, specialty, area served, family-run, license, etc.), NOT with who you are
 - After the opening, introduce yourself in one short line with your first name and AGENCY (you may shorten it to "Freemann")
-- **Location + Google angle:** Whenever the business's city, neighborhood, or region is known from the bio/profile, mention it naturally and tie the free homepage preview to helping people searching on Google in that area find their work (plain and honest — never promise #1 rankings or guaranteed traffic)
+- **"Show, don't sell" concrete value offer (Option 1):** Disarm skepticism naturally (e.g. "Instead of pitching you..." / "No strings attached") and make the free homepage preview tangible: mention featuring their real services, dedicated local `[City/Region]` pages so homeowners find them on **Google and AI search**, and **instant call and quote buttons** right up top (plain outcomes — never use agency jargon like "SEO", "AEO", or "CRO", and never promise #1 rankings or guaranteed traffic)
 - One idea only: the free homepage preview
-- End with one easy yes/no question
+- End with one easy yes/no question (e.g., "No strings attached, want to see what it could look like?")
 - No emojis
 - No links, prices, bullet points or signature block
 - Avoid: "I hope this finds you well", "I came across your profile", "elevate", "boost your online presence", "take your business to the next level", "amazing content", dashes used as pauses
@@ -114,11 +114,11 @@ Triggered on demand when the user asks to run due follow-ups (e.g. `"Rodar follo
    - `needs_human_review`: Non-generic reply from the lead with no manual reply from sender yet -> **DO NOT send follow-up**; highlight at the top of the report with the exact reply text so the user can respond personally.
    Stop immediately if any login wall, CAPTCHA, or block occurs.
 
-2. **Write the follow-up message** (in the same language as the 1st DM, no emojis, no dashes used as pauses, no guilt-tripping like "Did you see my message?", and no agency jargon like "SEO", "AEO", or "CRO" — translate those deliverables into plain outcomes):
-   - **Follow-up 1 (Day +3, 30 to 45 words — Concrete Value Drop):** Remind them of the free preview by making it tangible: mention mapping out their real services, dedicated local `[City]` pages so they show up on Google and AI search, and instant call/quote buttons right up top, with no strings attached.
-     *EN reference (vary wording across leads):* `Hey! Quick follow up on that free preview for [Business]. I'd map out your services, local [City] pages so you show up on Google and AI search, and instant call and quote buttons up top. No strings attached, want to see what it could look like?`
-   - **Follow-up 2 (Day +7, 30 to 45 words — Punchy Final Close):** Respectful finality ("last note from me") paired with the concrete local payoff (capturing homeowners asking Google or AI for their service in `[City]` with dedicated service/city pages and fast quote buttons) and a dead-simple low-friction CTA ("just reply yes").
-     *EN reference (vary wording across leads):* `Last note from me so I don't crowd your inbox. If you'd like to see how [Business] could show up when [City] homeowners ask Google or AI for [service], with dedicated city pages and fast call and quote buttons, just reply yes and I'll send a free preview over.`
+2. **Write the follow-up message** (in the same language as the 1st DM, no emojis, no dashes used as pauses, no guilt-tripping like "Did you see my message?", and no agency jargon like "SEO", "AEO", or "CRO" — translate deliverables into plain outcomes, and avoid repeating DM #1 verbatim):
+   - **Follow-up 1 (Day +3, 35 to 48 words — Zero-Friction "30-Second Phone Link"):** Remove sales-call skepticism ("no call needed, just a link you can check on your phone in 30 seconds") and highlight the concrete payoff (showing how `[City]` homeowners searching Google or AI for `[service]` could call them directly). *(If the lead received an older short DM #1 that did not mention city pages and quote buttons yet, include the Concrete Value Drop details.)*
+     *EN reference (vary wording across leads):* `Hey! Quick follow up on the free preview for [Business]. No call needed, just a link you can check on your phone in 30 seconds showing how [City] homeowners searching Google or AI for [service] could call you directly. Want me to send it?`
+   - **Follow-up 2 (Day +7, 35 to 48 words — Respectful Final Close + Open Door):** Respectful finality ("last note from me") paired with a zero-friction, open-door offer (free preview link built to bring in local `[City]` calls from Google and AI search, no call or commitment needed, "just reply yes anytime").
+     *EN reference (vary wording across leads):* `Last note from me so I don't crowd your inbox. If you ever want a free preview link for [Business] built to bring in local [City] calls from Google and AI search, no call or commitment needed, just reply yes anytime and I'll send it over.`
    - Vary wording, sentence order, and closing questions across leads so follow-ups never look copy-pasted.
 
 3. **Send follow-ups and update CSV:**
@@ -154,18 +154,18 @@ Triggered on demand when the user asks to run due follow-ups (e.g. `"Rodar follo
 ## Style references (do not copy; fictional businesses)
 
 EN:
-> Hey! Saw your page and that you handle turf, pavers, and full backyard installs around Fresno.
+> Hey! Great mix of turf, pavers, and full backyard installs on your page around Fresno.
 >
-> I'm Cloe from Freemann. I design websites and I'd love to put together a free homepage preview for you, so people searching on Google in Fresno can find your work too.
+> I'm Cloe from Freemann. Instead of pitching you, I'd love to build a free homepage preview with your real services, local Fresno pages for Google and AI search, and instant call and quote buttons up top.
 >
-> Want me to mock one up?
+> No strings attached, want to see what it could look like?
 
 PT-BR:
 > Oi! Vi no perfil que vocês fazem jardinagem, poda e manutenção residencial em Campinas.
 >
-> Sou Cloe, da Freemann. Crio sites e queria montar uma prévia grátis pra vocês, pra quem pesquisar no Google em Campinas encontrar o trabalho de vocês fácil também.
+> Sou Cloe, da Freemann. Em vez de fazer uma proposta de cara, queria montar uma prévia grátis com os serviços de vocês, páginas locais de Campinas pro Google e buscas por IA, e botões rápidos de ligação e orçamento no topo.
 >
-> Posso fazer?
+> Sem compromisso, posso mandar pra você ver?
 
 ## Feedback loop
 When the user edits a message or says it sounds robotic, apply that correction to all following messages in the session.

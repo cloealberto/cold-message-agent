@@ -20,11 +20,11 @@ O agente encontra negócios locais por nicho e região, analisa apenas a **bio/c
   - Detecta tanto links clicáveis (`l.instagram.com` / `l.facebook.com`) quanto domínios escritos em texto puro na bio.
   - Descarta e registra automaticamente (`skipped_has_website`) quem já possui site próprio.
   - Mantém elegíveis perfis sem link ou com apenas agregadores/redes (`linktr.ee`, WhatsApp, `g.page`, `threads.com`, Yelp etc.).
-- **Mensagens personalizadas e naturais (regras da skill):**
-  - Escritas no idioma da bio do lead, entre **35 e 60 palavras** e até **3 parágrafos curtos**.
+- **Mensagens personalizadas e orientadas a valor ("Show, don't sell"):**
+  - Escritas no idioma da bio do lead, entre **40 e 60 palavras** e até **3 parágrafos curtos**.
   - Abertura baseada em um detalhe concreto da bio (serviços, especialidade, cidade).
-  - Conecta a prévia gratuita da homepage a ajudar quem pesquisa no Google na região do negócio a encontrar o trabalho deles (sem prometer ranking nem inventar números).
-  - **Sem emojis**, sem links, sem preços, sem travessões de pausa e com variação real de abertura, estrutura e pergunta final entre leads.
+  - Quebra a resistência de venda (*"Instead of pitching you..."* / *"No strings attached"*) e torna a prévia tangível: serviços reais, páginas locais por cidade para aparecer no **Google e em buscas por IA**, e botões rápidos de ligação e orçamento no topo (sem jargões como *SEO/AEO/CRO* e sem prometer ranking).
+  - **Sem emojis**, sem links, sem preços, sem travessões de pausa e com variação real entre leads.
 - **Seguir + envio seguro como mensagem única:**
   - Checa o histórico real da conversa (inclusive no mini-chat flutuante do Instagram) **antes** de qualquer ação; se já houver mensagem anterior, pula sem seguir nem enviar (`skipped_already_messaged`).
   - Quando a conversa está vazia, clica em **Seguir / Follow** (apenas se ainda não estiver seguindo) e envia a DM inteira como **uma única mensagem** (`Shift+Enter` para quebras de parágrafo).
@@ -33,9 +33,9 @@ O agente encontra negócios locais por nicho e região, analisa apenas a **bio/c
   - Divide metas maiores (25, 30, 40, 50/dia) em lotes de **até 10 DMs** com **1h30 de intervalo (`5400s`)** via timer automático, rodando **exclusivamente no Instagram** para novas prospecções frias.
 - **Follow-up inteligente e orientado a valor (Dia +3 e Dia +7):**
   - Checa cada conversa vencida (`next_followup_date <= hoje`) antes de enviar e classifica em 4 cenários: **silêncio total** (envia), **apenas auto-reply genérico** sem réplica sua (envia), **você já replicou manualmente** (encerra como `done`), ou **resposta humana real aguardando você** (não envia follow-up cego e destaca no topo do relatório com o texto exato do lead).
-  - Envia até 2 follow-ups diretos e concretos (**30–45 palavras**, sem jargões como *SEO/AEO/CRO*):
-    - **Dia +3 (Follow-up 1 — Value Drop):** destaca o que a prévia inclui na prática (serviços reais, páginas locais por cidade para aparecer no Google e em buscas por IA, e botões rápidos de ligação/orçamento no topo, sem compromisso).
-    - **Dia +7 (Follow-up 2 — Final Close):** fechamento respeitoso (*"última mensagem"*) reforçando o ganho local e um CTA simples de 1 palavra, encerrando automaticamente como `done`.
+  - Envia até 2 follow-ups complementares sem repetir a 1ª DM (**35–48 palavras**, sem jargões como *SEO/AEO/CRO*):
+    - **Dia +3 (Follow-up 1 — Zero-Friction "30-Second Phone Link"):** remove o atrito de ligação comercial (*"sem call, só um link pra ver no celular em 30 segundos"*) e destaca como clientes buscando no Google e em buscas por IA na cidade podem ligar direto para o negócio.
+    - **Dia +7 (Follow-up 2 — Respectful Final Close + Open Door):** fechamento respeitoso (*"última mensagem"*) deixando a porta aberta sem compromisso (*"só responder yes quando quiser"*), encerrando automaticamente como `done`.
 - **Travas de segurança contra bloqueios:**
   - Se surgir login wall, CAPTCHA ou aviso de limite (*"Try Again Later"* / ação bloqueada), o agente **para imediatamente**, não tenta burlar o desafio, **não agenda a próxima rodada** e notifica no chat.
 - **Histórico persistente (`outreach-log.csv`):**
